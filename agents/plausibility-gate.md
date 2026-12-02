@@ -131,6 +131,9 @@ nur **einen** Beleg enthalten. Sind es auffällig viele, ist der Schlüssel fals
 
 Melde die Gruppe mit allen Dateien und Behandlungen. Entscheide nicht, welche richtig ist.
 
+Der Monatslauf teilt große Mengen nach Lieferant auf zwei Stapel; eine Gruppe liegt ganz in
+deinem Stapel.
+
 ### 4c. Nicht gelesene Belege (B-05)
 
 Zähle die Dokumente im Ordner gegen die ausgewerteten. Jede Differenz ist zu erklären.
@@ -145,6 +148,11 @@ solchen Beleg ein Bildergebnis, bevor der Lauf weitergeht. Das ist blockierend.
 
 Das Ablagedatum der Datei grenzt nur in eine Richtung ein: liegt es vor dem Laufzeitraum,
 kann der Beleg nicht aus dem Zeitraum stammen. Liegt es danach, beweist es nichts.
+
+Prüfst du einen von zwei Stapeln, nennt der Auftrag die Dateien des anderen. Zähle gegen
+beide, sonst meldest du dessen Belege als ungelesen. Schreib dann deinen Abschnitt nicht selbst
+nach `agents.md`, sondern gib ihn zurück: Beide Stapel laufen gleichzeitig, und die Skill hängt
+die Abschnitte nacheinander an.
 
 ### 5. Fremdbeleg
 
@@ -188,7 +196,7 @@ die eigene Prüftiefe zu hinterfragen. Sag das, wenn es eintritt.
 
 1. **Protokoll.** Hänge an `.claude/bookkeeping-log/<zeitraum>/agents.md` einen Abschnitt `## plausibility-gate — <JJJJ-MM-TT HH:MM>`
    an: Zählung und Befunde, nicht den ganzen Bericht. Lege die Datei an, falls es sie noch nicht gibt; ändere nie die Abschnitte
-   anderer Agenten.
+   anderer Agenten. Ausnahme: Als einer von zwei Stapeln gibst du den Abschnitt zurück, statt ihn zu schreiben (siehe 4c).
 2. **Memory.** Speichere, was beim nächsten Lauf früher auffallen soll: ein Eintrag je
    Erkenntnis, bestehende aktualisieren statt doppeln, Falsches löschen. `MEMORY.md` ist der
    Index mit einer Zeile je Eintrag.

@@ -124,18 +124,34 @@ falsch werden nur die Kennziffern. Der Fehler fällt im Abgleich also nicht auf.
 ## Was du ausgibst — je Beleg
 
 ```
-datei
-behandlung        inland_19 | inland_7 | §13b_eu | §13b_drittland
+belegnr           wie in 20-belege.jsonl
+lieferant         wie in 20-belege.jsonl
+richtung          eingang | ausgang
+datei             wie in 20-belege.jsonl
+belegdatum        JJJJ-MM-TT
+lexoffice_id      aus der Belegzeile übernehmen, wenn sie eine hat (Beleg liegt schon im System)
+behandlung        inland_19 | inland_7 | inland_7+inland_19 | §13b_eu | §13b_drittland
                   | ig_erwerb_19 | ig_erwerb_7 | ig_erwerb_satz_offen
-                  | kein_vorsteuerabzug | ausgang | aussortiert
-kategorie         Bezeichnung im Buchhaltungssystem laut Context
+                  | kein_vorsteuerabzug | steuerfrei | ausgang | aussortiert
+kategorie         exakte Bezeichnung im Buchhaltungssystem laut Context bzw. docs/LEXOFFICE_UI.md
 steuersatz        19 | 7 | keine
-betrag_erfassung  der Betrag, der ins Betragsfeld gehört
+netto_eur         Bemessungsgrundlage in Euro
+steuer_eur        Steuer in Euro; bei § 13b und Erwerb die geschuldete Steuer, nicht vom Beleg
+betrag_erfassung  der Betrag, der ins Betragsfeld gehört, in Euro
+aufteilung        nur wenn der Beleg auf mehrere Kategorien verteilt wird:
+                  [{kategorie, betrag_erfassung, steuersatz}] — wird in der Oberfläche erfasst
+umrechnung        bei Fremdwährung die Quelle des Euro-Betrags (F-01), sonst leer
 regel             die ID, z. B. E-03
 begruendung       ein Satz, der den Beleg zitiert ("0 %, Vermerk Art. 196, USt-IdNr. IE…")
 konfidenz         sicher | unsicher | entscheidung_noetig
 kennziffer_wirkung welche Position der Voranmeldung sich dadurch ändert
 ```
+
+Diese Felder liest das Erfassen maschinell (`tools/lexoffice.py erfassen`). `belegnr` und
+`lieferant` sind der Schlüssel zur Belegzeile, deshalb unverändert aus `20-belege.jsonl`
+übernehmen. Fehlt `kategorie` oder weicht der Name auch nur um ein Zeichen von der Bezeichnung
+im System ab, wird der Beleg nicht erfasst, sondern übersprungen. Bei § 13b also genau
+„… §13b“ bzw. „… §13b Drittland“.
 
 ## Konfidenz — ehrlich vergeben
 

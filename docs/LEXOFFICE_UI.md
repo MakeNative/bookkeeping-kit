@@ -7,6 +7,76 @@ Stand: 2026-10. Beobachtet an `app.lexware.de`.
 
 ---
 
+## Public API
+
+Angelegt wird über die offizielle Public API (`tools/lexoffice.py`, Skill `record`). Die
+Oberfläche, die die Abschnitte danach beschreiben, bleibt für die Ausnahmen — Bewirtung,
+Aufteilung, Gutschrift — und für die Zuordnung der Zahlungen. Stand: 2026-12, aus der
+API-Dokumentation; die Darstellung je Behandlung lesend am echten Konto geprüft.
+
+- Basis `https://api.lexware.io/v1`, Kopfzeilen `Authorization: Bearer <schlüssel>` und
+  `Accept: application/json`.
+- **Schlüssel im Schlüsselbund.** Der Mensch legt den Schlüssel im macOS-Schlüsselbund ab,
+  unter dem Dienstnamen aus `buchhaltungssystem.api_schluessel_dienst` im Context (Standard
+  `lexoffice-api`): `security add-generic-password -s lexoffice-api -a <konto> -w` — mit `-w`
+  am Ende fragt `security` den Schlüssel ab, statt ihn in die Shell-Historie zu schreiben. Das
+  Werkzeug liest ihn mit `security find-generic-password -s <dienst> -w`. Er steht nie in einer
+  Datei, einem Protokoll oder einer Ausgabe.
+- **Höchstens 2 Anfragen pro Sekunde** („A client can make up to 2 requests per second“).
+  Darüber antwortet die API mit HTTP 429, und zwar vor der Verarbeitung — auch ein POST oder PUT
+  ist dann nicht angekommen und darf wiederholt werden.
+- Ein Schreibaufruf **ohne verwertbare Antwort** — Netzfehler, Zeitüberschreitung, 5xx — kann
+  angekommen sein. Ihn zu wiederholen kann den Beleg doppelt anlegen; erst Bestand und Beleg
+  prüfen.
+
+| Zweck | Aufruf |
+|---|---|
+| Belege eines Zeitraums | `GET /v1/voucherlist?voucherType=purchaseinvoice,purchasecreditnote&voucherStatus=any` mit `voucherDateFrom`, `voucherDateTo`, `size=250`, alle Seiten |
+| Dublette suchen | dieselbe Liste ohne Zeitraum, mit `voucherNumber=<belegnr>`; „zu prüfen“-Belege ohne Nummer mit `voucherStatus=unchecked` und Belegdatum ±10 Tage |
+| Bestand | `totalElements` derselben Liste ohne Zeitraum, mit `size=1` |
+| Beleg lesen | `GET /v1/vouchers/{id}` — mit `version`, Positionen und Datei-IDs |
+| Datei holen | `GET /v1/files/{fileId}` mit `Accept: */*`; Endung aus dem Content-Type |
+| Kategorien | `GET /v1/posting-categories`, Ausgaben mit `type: outgo`; `splitAllowed` sagt, ob eine Kategorie mehr als eine Position nimmt |
+| Beleg anlegen | `POST /v1/vouchers` mit `type: purchaseinvoice`, `voucherStatus: open`, `taxType: gross`, `useCollectiveContact: true` und `contactName` |
+| Datei anhängen | `POST /v1/vouchers/{id}/files`, multipart, Feld `file` |
+| „zu prüfen“ abschließen | `PUT /v1/vouchers/{id}` mit dem vollen Beleg, `voucherStatus: open`, der aktuellen `version` und `files` aus dem GET davor; 409 heißt, jemand hat ihn inzwischen geändert |
+
+### Darstellung je Behandlung
+
+So stellt die API einen per Oberfläche gebuchten Beleg dar, und so legt das Werkzeug ihn an:
+immer `taxType: gross`, Beträge in Euro mit zwei Nachkommastellen, jede Position mit der
+`categoryId` der Kategorie. `totalGrossAmount` ist die Summe der `amount`, `totalTaxAmount` die
+Summe der `taxAmount`. `voucherDate` ist ein Zeitstempel mit dem Versatz von Europe/Berlin an
+diesem Tag (`2026-11-26T00:00:00.000+01:00`), `dueDate` gleich `voucherDate`; verglichen wird
+nur der Datumsteil. Kontakt ist der Sammelkontakt mit dem Namen des Lieferanten
+(`useCollectiveContact: true`, `contactName`).
+
+| Behandlung | Positionen |
+|---|---|
+| `inland_19`, `inland_7`, `inland_7+inland_19` | je Eintrag in `saetze`: `amount` = netto + steuer, `taxAmount` = steuer, `taxRatePercent` = satz. Nur bei Euro; in Fremdwährung übersprungen (F-01). Weicht die Summe von netto + steuer um mehr als 1 Cent von `brutto` ab, übersprungen |
+| `§13b_eu`, `§13b_drittland`, `ig_erwerb`, `ig_erwerb_19`, `ig_erwerb_7` | eine: `amount` = `betrag_erfassung`, sonst `netto_eur`; `taxAmount` = 0; `taxRatePercent` aus `steuersatz` der Klassifikation, wenn 19 oder 7, sonst aus der Endung `_19`/`_7`, sonst `steuer_eur` / `netto_eur` × 100, gerundet. Nur 19 oder 7, sonst übersprungen |
+| `ig_erwerb_satz_offen` | übersprungen: Satz nicht entschieden (E-05) |
+| `kein_vorsteuerabzug`, `steuerfrei` | eine: `amount` = `betrag_erfassung`, sonst bei Euro `brutto`, sonst `netto_eur`; `taxAmount` = 0; `taxRatePercent` = 0 |
+
+Bei § 13b und Erwerb trägt die Position den Satz, aber keinen Steuerbetrag — wie in der
+Oberfläche, die die Steuer „intern … hinzugerechnet aber nicht angezeigt“ führt
+(Abschnitte unten).
+
+Verlangt die Klassifikation eine Aufteilung auf mehrere Kategorien (nicht leeres Feld
+`aufteilung`), legt das Werkzeug den Beleg nicht an, sondern überspringt ihn für die Oberfläche.
+
+### Grenzen
+
+- **„Zu prüfen“ nur zu „offen“.** Ein Beleg mit `voucherStatus: unchecked` lässt sich per API
+  nur auf `open` setzen (Changelog der API, 14.07.2026).
+- **PUT ersetzt den ganzen Beleg.** `files` muss die vorhandenen Datei-IDs enthalten, sonst löst
+  lexoffice die Dateien vom Beleg. Eine gelöste Datei lässt sich nicht wieder verknüpfen
+  (406 `invalid_file_ids`), nur per `POST /v1/vouchers/{id}/files` neu anhängen (am echten Konto
+  beobachtet, 2026-12).
+- **Kein Endpunkt für Bankumsätze oder Zuordnung.** Zahlungen ordnet `record` in der
+  Oberfläche zu. Offene Umsätze liest es über die internen Schnittstellen, nur lesend
+  (Abschnitt „Kontoumsätze und Belege lesen“).
+
 ## Reverse Charge läuft über die Kategorie, nicht über den Steuersatz
 
 Das Feld **Steuer** kennt nur `19 %`, `7 %` und `Keine`. Es gibt dort **keine**
@@ -106,18 +176,19 @@ Mehrere Dateien gleichzeitig sind möglich und deutlich schneller als einzeln.
 Eine §13b-Kategorie (etwa „Lizenzen und Konzessionen §13b Drittland“) nimmt keine zweite
 Position an. „Betrag aufteilen“ meldet dann, die Aufteilung sei bei dieser Kategorie nicht
 möglich. Eine Klassifikation, die §13b auf einen Teilbetrag und den Rest als Aufwand ohne
-Vorsteuer verlangt, lässt sich in **einem** Beleg nicht erfassen. Beobachtet 2026-11 bei einer
-Vercel-Rechnung mit ausgewiesener DE-USt und RC-Satz. Der Klassifizierer legt deshalb nur
-Optionen vor, die als ein Beleg erfassbar sind, oder sagt ausdrücklich, dass es zwei Belege
-bräuchte.
+Vorsteuer verlangt, lässt sich in **einem** Beleg nicht erfassen. Beobachtet 2026-11 bei der
+Rechnung eines US-Anbieters mit ausgewiesener DE-USt und RC-Satz. Der Klassifizierer legt
+deshalb nur Optionen vor, die als ein Beleg erfassbar sind, oder sagt ausdrücklich, dass es zwei
+Belege bräuchte.
 
 ## Bankvorschläge beim Speichern
 
 Zeigt der Beleg-Editor einen Bankvorschlag an, **übernimmt das Speichern ihn**, ohne eigene
-Rückfrage. Der Vorschlag kann falsch sein: beobachtet wurde eine Amazon-Zahlung als Vorschlag
-für eine Sortlist-Rechnung gleichen Betrags. Den richtigen Umsatz schlägt das System dann
-nicht vor; er bleibt in der Bankansicht offen. Deshalb Vorschlag vor dem Speichern prüfen und
-den passenden Umsatz notfalls selbst suchen (→ `record`, Schritt 3b).
+Rückfrage. Der Vorschlag kann falsch sein: beobachtet wurde die Zahlung an einen Versandhändler
+als Vorschlag für die Rechnung eines anderen Anbieters über denselben Betrag. Den richtigen
+Umsatz schlägt das System dann nicht vor; er bleibt in der Bankansicht offen. Deshalb Vorschlag
+vor dem Speichern prüfen und den passenden Umsatz notfalls selbst suchen (→ `record`,
+Oberflächenweg Schritt 3 und Zuordnungsdurchgang).
 
 ## Kontoumsätze und Belege lesen
 
@@ -140,9 +211,10 @@ Belege        /grld-rest/voucherservice/1/v200/vouchers
 
 Grenzen:
 
-- **Nur lesen.** Angelegt, geändert und zugeordnet wird über die Oberfläche, wie in `record`
-  beschrieben. Die Schnittstellen sind undokumentiert; ein Schreibaufruf daran vorbei
-  umginge Dublettenprüfung und Sichtkontrolle.
+- **Nur lesen.** Angelegt und „zu prüfen“ abgeschlossen wird über die Public API (Abschnitt
+  oben), geändert und zugeordnet über die Oberfläche, wie in `record` beschrieben. Die
+  Schnittstellen sind undokumentiert; ein Schreibaufruf daran vorbei umginge
+  Dublettenprüfung und Sichtkontrolle.
 - Sie können sich ohne Ankündigung ändern. Liefert ein Aufruf nicht die erwarteten Felder,
   in die Oberfläche ausweichen und das im Bericht nennen.
 - Die Browser-Erweiterung kann Ausgaben zurückhalten, die wie Cookies oder Query-Strings

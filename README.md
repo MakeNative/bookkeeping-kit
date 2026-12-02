@@ -8,9 +8,9 @@ gegenprüfen — mit Regelwerk, Quality Gates, Audit und Eval.
 liegt im jeweiligen Mandantenprojekt unter `.claude/docs/COMPANY_CONTEXT.md`. Dasselbe Kit
 bedient beliebig viele Unternehmen.
 
-> Status: **vollständig angelegt** (v0.5.0). Alle Phasen, Gates, Hooks und Agenten sind
+> Status: **vollständig angelegt** (v0.6.0). Alle Phasen, Gates, Hooks und Agenten sind
 > beschrieben. Auslese- und Klassifizierlogik sind gegen einen bereits gebuchten Monat
-> trockengelaufen (`docs/TROCKENLAUF.md`); 
+> trockengelaufen (`docs/TROCKENLAUF.md`).
 
 ---
 
@@ -61,17 +61,26 @@ aus** statt sie zu erfragen, nimmt Ordner, Zahlungsquellen und Lieferanten auf u
 
 | Phase | Ausführender | Form |
 |---|---|---|
-| 0 Vorlauf + Login-Check | `monthly-run` | Skill |
-| 1 Sammeln (Ordner, Mail, Portale, Zahlungen) | `collect` | Skill, Ordner/Mail geforkt |
+| 0 Vorlauf, Freigaben aus dem Context | `monthly-run` | Skill |
+| 1 Sammeln (lexoffice, Ordner, Mail, Portale, Zahlungen), Login-Check ohne Warten | `collect` | Skill + `tools/lexoffice.py`, Ordner/Mail geforkt |
 | Gate A Vollständigkeit | `monthly-run` | Skill |
 | 2 Auslesen (PDF + XRechnung) | `receipt-reader` | **Agent** |
-| Gate B Plausibilität | `plausibility-gate` | **Agent** |
+| Gate B Plausibilität | `plausibility-gate` | **Agent**, ab etwa 15 Belegen zwei Stapel parallel |
 | 3 Klassifizieren | `tax-classifier` | **Agent** |
 | Gate C Regelkonformität | `monthly-run` | Skill |
-| 4 Erfassen | `record` | Skill |
+| 4 Erfassen (Public API; Ausnahmen und Zuordnung in der Oberfläche) | `record` | Skill + `tools/lexoffice.py` |
 | Gate D Abgleich | `check-return` | Skill |
-| 5 Audit | `monthly-auditor` | **Agent** |
-| 6 Eval | `agent-evaluator` | **Agent** |
+| 5 Audit (startet nach 4, im Hintergrund) | `monthly-auditor` | **Agent** |
+| 6 Eval (nach dem Bericht, im Hintergrund) | `agent-evaluator` | **Agent** |
+
+Phase 4 schreibt über die offizielle lexoffice Public API: `tools/lexoffice.py erfassen` prüft
+jeden Beleg vor dem Anlegen auf Dubletten, zählt den Bestand vorher und nachher, liest das
+Gespeicherte zurück und hält bei jeder Abweichung an. In der Oberfläche bleiben die Ausnahmen
+(Bewirtung, Aufteilung, Gutschrift) und die Zuordnung der Zahlungen, denn dafür hat die Public
+API keinen Endpunkt. Der Schlüssel liegt im macOS-Schlüsselbund (Dienstname in
+`api_schluessel_dienst` im Context); ohne ihn läuft Phase 4 wie bisher ganz in der Oberfläche.
+Stehende Freigaben unter `freigaben` im Context ersetzen die Rückfrage bei jedem Lauf. Der
+Bericht kommt vor dem Audit; übermittelt wird erst nach grünem Audit.
 
 ## Belege zu Kontoumsätzen
 
@@ -81,11 +90,13 @@ aus** statt sie zu erfragen, nimmt Ordner, Zahlungsquellen und Lieferanten auf u
 
 Geführter Durchgang, der bei den **offenen Kontoumsätzen** im Buchhaltungssystem beginnt und
 endet, wenn jeder Umsatz mit einem Beleg verknüpft ist oder einen benannten Grund hat. Er baut
-nichts nach, sondern ruft die Bausteine des Kits auf: `collect` (Postfach, Portale, Ablage),
-`receipt-reader` und `plausibility-gate`, `tax-classifier`, `record` (Hochladen und Zahlung
-zuordnen), `check-return` Prüfung 7 als Schlusskontrolle, `correction` für gemeldete
-Zeiträume. Den Menschen holt er nur an fünf gebündelten Übergaben dazu: Freigaben, Logins,
-Entscheidungen, nicht auffindbare Belege und Zahlungen ohne Beleg.
+nichts nach, sondern ruft die Bausteine des Kits auf: `collect` (lexoffice, Postfach, Portale,
+Ablage), `receipt-reader` und `plausibility-gate`, `tax-classifier`, `record` (Erfassen über die
+Public API und Zahlung zuordnen), `check-return` Prüfung 7 als Schlusskontrolle, `correction`
+für gemeldete Zeiträume. Den Menschen holt er nur zweimal dazu: am Anfang für Logins und
+fehlende Freigaben, am Ende in einer gebündelten Übergabe für Entscheidungen, nicht
+auffindbare Belege, Sonderfälle und Zahlungen ohne Beleg. Wartet der Durchgang auf ihn, kommt
+eine Push-Nachricht.
 
 `match-receipts` sorgt für vollständige, zugeordnete Belege; `monthly-run` rechnet und prüft
 danach die Voranmeldung.
@@ -122,7 +133,7 @@ Deshalb sind Sammeln, Erfassen und Abgleich Skills — und nur fünf Rollen Agen
 | `docs/REGELWERK.md` | Die Steuerlogik. Versioniert, jede Regel mit Gültigkeitszeitraum. |
 | `docs/COMPANY_CONTEXT_TEMPLATE.md` | Vertrag zwischen Kit und Mandant. |
 | `docs/RUNDUNGSMODELL.md` | Wie Kennziffern gerundet werden — Grundlage für Gate D. |
-| `docs/LEXOFFICE_UI.md` | Bedienwissen zum Buchhaltungssystem. |
+| `docs/LEXOFFICE_UI.md` | Bedienwissen und Public API des Buchhaltungssystems. |
 | `docs/LIEFERANTEN_MUSTER.md` | Erkennungsmuster für Lieferantentypen — **ohne Namen**. |
 | `docs/TROCKENLAUF.md` | Wie gegen einen bereits gebuchten Monat geprüft wird. |
 | `hooks/README.md` | Welche Regeln ein Hook durchsetzt — und welche nicht. |
@@ -136,12 +147,14 @@ Die Regeln liegen an zwei Orten, und die Grenze ist bewusst gezogen:
 | | wo | warum |
 |---|---|---|
 | **Mechanik** — Datum, Betrag, Vorzeichen, Währung, USt-IdNr., Sammeldateien, Dubletten, Lieferantengruppen | `tools/belege_lesen.py` | Zeichenkettenoperationen mit genau einer richtigen Antwort. Ihre Fehler erzeugen keine Meldung, sondern eine plausible falsche Zahl. Einmal richtig, durch Tests festgenagelt, nie wieder falsch. |
+| **Erfassen** — Positionen je Behandlung, Dublettenprüfung, Bestand, Zurücklesen, Haltepunkte; Belege aus lexoffice holen | `tools/lexoffice.py` | Ein Schreibaufruf lässt sich nicht zurücknehmen. Das Werkzeug prüft jeden Beleg gleich und hält an, statt weiterzumachen. Getestet gegen eine Attrappe, nie gegen ein echtes Konto. |
 | **Urteil** — ist das ein Beleg, welcher Satz gilt für diese Ware, gehört er dem Mandanten, wie wird umgerechnet | `docs/REGELWERK.md` + Agenten | Hängt vom Einzelfall ab und braucht den Mandantenkontext. Code kann es nur raten. |
 | **Prüfung** — stimmt das Ergebnis mit dem Dokument überein | `plausibility-gate`, `monthly-auditor` | Das Werkzeug liefert einen **Vorschlag**, keine Wahrheit. |
 
 ```bash
-python3 tools/selbsttest.py     # 39 Fälle: jeder stellt einen real aufgetretenen Fehler nach
-python3 hooks/selbsttest.py     # 19 Fälle: beide Sperren in beide Richtungen
+python3 tools/selbsttest.py            # 39 Fälle: jeder stellt einen real aufgetretenen Fehler nach
+python3 tools/selbsttest_lexoffice.py  # 35 Fälle: Erfassen und Holen gegen eine Attrappe, ohne Netz
+python3 hooks/selbsttest.py            # 64 Fälle: jede Sperre in beide Richtungen
 ```
 
 Die Testbelege sind erfunden — echt ist nur das **Layoutmuster**, an dem die Extraktion
@@ -197,7 +210,9 @@ Alle Agenten folgen demselben Aufbau (Schema von `add-agent`):
   Überschrift an (`## <agent> — <zeitpunkt>`) und ändert nie fremde Abschnitte. Abweichung
   von `add-agent`: Das Protokoll liegt im Laufverzeichnis des Zeitraums
   (`.claude/bookkeeping-log/<zeitraum>/agents.md`), nicht unter `.claude/agents-log/`, weil
-  ein Lauf hier an einen Voranmeldungszeitraum gebunden ist.
+  ein Lauf hier an einen Voranmeldungszeitraum gebunden ist. Laufen Stapel eines Agenten
+  gleichzeitig, gibt jeder seinen Abschnitt zurück, und die Skill hängt sie an
+  (`## <agent> Stapel A — <zeitpunkt>`, `Stapel B` …).
 - **Ergebnisse** gehen als Bericht an die aufrufende Skill. Sie schreibt die Phasendateien
   (`20-belege.jsonl`, `30-klassifikation.jsonl` …), denn diese sind der
   Wiederaufnahmepunkt eines abgebrochenen Laufs.

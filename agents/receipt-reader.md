@@ -56,12 +56,20 @@ Laufs, das Buchhaltungssystem. Schreib mit Write oder Edit, nicht über Bash (Um
 **Beginne immer hiermit**, nicht mit dem Lesen einzelner Dateien:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/belege_lesen.py" \
+python3 "<Kit>/tools/belege_lesen.py" \
     --zeitraum <JJJJ-MM> \
     --context .claude/docs/COMPANY_CONTEXT.md
 ```
 
+`<Kit>` ist der Pfad aus der Zeile `Kit` deines Auftrags. Fehlt sie, frag nach dem Pfad, statt
+die Festplatte zu durchsuchen.
+
 Es liefert eine JSON-Zeile je Beleg und auf stderr eine Zusammenfassung.
+
+Liegt im Laufordner `belege/` (Belege aus lexoffice), lass das Werkzeug zusätzlich mit
+`--eingang <lauf>/belege/` laufen — `--eingang` ersetzt den Belegordner aus dem Context.
+Dubletten zwischen beiden Ordnern findet keiner der beiden Läufe: Vergleiche die Ausgaben auf
+gleiche Rechnungsnummer und gleichen Betrag.
 
 Das Werkzeug macht den mechanischen Teil: Textebene, Sammeldateien zerlegen, Datum, Betrag
 samt Vorzeichen, Währung, USt-IdNr., Lieferant, Dubletten, Lieferantengruppen. Das sind
@@ -288,7 +296,33 @@ Du entscheidest nichts davon — du machst es sichtbar.
 
 ## Rückgabe
 
-Gib **eine JSON-Zeile je Beleg** zurück, dazu eine kurze Zusammenfassung:
+Liegt im Belegordner des Laufs eine `belege/lexoffice.jsonl`, stammen die dort genannten
+Dateien aus dem Buchhaltungssystem. Übernimm für jede solche Datei das Feld `lexoffice_id` in
+ihre Belegzeile. Daran erkennt das Erfassen, dass der Beleg schon im System liegt und nur
+fertiggestellt wird, statt ihn ein zweites Mal hochzuladen.
+
+Gib **eine JSON-Zeile je Beleg** zurück. Die Skill schreibt sie nach `20-belege.jsonl`, und
+Klassifizierer und Erfassen lesen sie maschinell. Deshalb gelten in der Zeile diese Namen, auch
+wenn der Abschnitt „Felder extrahieren“ beschreibt, was du auf dem Beleg suchst:
+
+```
+belegnr               Rechnungsnummer
+lieferant             Name des Leistenden
+belegdatum            JJJJ-MM-TT, volles Datum (das Werkzeug liefert in `datum` nur den Monat)
+waehrung
+netto, steuer, brutto Summen des Belegs (das Werkzeug liefert `betrag` = brutto)
+saetze                [{satz, netto, steuer}] je Steuersatz
+datei                 Pfad
+lexoffice_id          nur bei Dateien aus belege/lexoffice.jsonl
+richtung, belegtyp, sitzland, ust_id_leistender, eigene_ust_id_abgedruckt, empfaenger,
+leistungszeitraum, steuervermerk, leistung, quelle, pruefen
+```
+
+Übertrag die Ausgabe von `belege_lesen.py` in diese Namen (`belegnummer` → `belegnr`,
+`betrag` → `brutto`). Ein abweichender Name fällt nicht auf, sondern lässt den Beleg beim
+Erfassen still liegen.
+
+Dazu eine kurze Zusammenfassung:
 
 ```
 <n> Belege gelesen, <m> davon mit Auffälligkeiten, <k> nicht lesbar.
@@ -300,7 +334,8 @@ Memory gespeichert: <neue Layout-Erkenntnisse je Lieferant, falls welche>
 
 1. **Protokoll.** Hänge an `.claude/bookkeeping-log/<zeitraum>/agents.md` einen Abschnitt `## receipt-reader — <JJJJ-MM-TT HH:MM>`
    an: Zählung und Befunde, nicht den ganzen Bericht. Lege die Datei an, falls es sie noch nicht gibt; ändere nie die Abschnitte
-   anderer Agenten.
+   anderer Agenten. Läufst du als einer von mehreren gleichzeitigen Stapeln (der Auftragsrahmen sagt es), schreib den
+   Abschnitt nicht selbst, sondern gib ihn mit dem Bericht zurück; die Skill hängt die Abschnitte nacheinander an.
 2. **Memory.** Speichere, was beim nächsten Lauf früher auffallen soll: ein Eintrag je
    Erkenntnis, bestehende aktualisieren statt doppeln, Falsches löschen. `MEMORY.md` ist der
    Index mit einer Zeile je Eintrag.

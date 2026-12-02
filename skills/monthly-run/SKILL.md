@@ -33,14 +33,33 @@ sein Protokoll nicht oder antwortet in einem Format, das du nicht wegschreiben k
 ```
 Zeitraum      <JJJJ-MM>
 Projektwurzel <absoluter Pfad des Mandantenprojekts>
+Kit           <absoluter Pfad des Plugins> — dort liegen docs/ und tools/
 Protokoll     .claude/bookkeeping-log/<zeitraum>/agents.md — lies die Abschnitte vor dir,
               hänge deinen unter "## <agent> — <zeitpunkt>" an
 Lies          <Phasendateien und Belegpfade, die er braucht>
 Liefere       <Rückgabeformat laut Agent>, Ende mit "FERTIG: <agent>"
 ```
 
+Den Kit-Pfad liest du aus der Zeile „Base directory for this skill“ dieser Skill: zwei Ebenen
+darüber. Ohne ihn sucht ein Agent `docs/LEXOFFICE_UI.md` oder `tools/belege_lesen.py` über die
+ganze Festplatte und hängt bis zum Timeout.
+
 Fehlt die Zeile `FERTIG: <agent>`, ist der Agent abgebrochen: Ergebnis nicht wegschreiben,
 neu starten oder den Abbruch im Bericht nennen.
+
+**Stapel, die gleichzeitig laufen**, hängen ihren Abschnitt nicht selbst an `agents.md` an.
+Zwei Agenten, die zugleich an dieselbe Datei anhängen, scheitern mit einem Edit auf veraltetem
+Stand oder überschreiben einander. Im Auftragsrahmen jedes Stapels lauten die Zeilen dann:
+
+```
+Protokoll     .claude/bookkeeping-log/<zeitraum>/agents.md — lies die Abschnitte vor dir;
+              deinen schreibst du nicht, du gibst ihn zurück
+Liefere       <Rückgabeformat laut Agent>, danach deinen Protokollabschnitt,
+              Ende mit "FERTIG: <agent>"
+```
+
+Sind alle Stapel zurück, hängst du ihre Abschnitte nacheinander an, unter
+`## <agent> Stapel A — <zeitpunkt>`, `## <agent> Stapel B — <zeitpunkt>` und so fort.
 
 ## Phase 0 — Vorlauf
 
@@ -70,6 +89,11 @@ versucht wurde.
    der alte. Genau dafür gibt es den Trockenlauf gegen einen bereits gebuchten Monat
    (`docs/TROCKENLAUF.md`). Nenne die seit der Mandantenversion hinzugekommenen Regel-IDs,
    damit erkennbar ist, was sich geändert haben kann.
+6. **Freigaben** aus `freigaben` im Context lesen. Fehlt eine, frag alle fehlenden jetzt
+   **einmal gebündelt**, so wie `record` es beschreibt („Vor dem ersten Beleg“, dort steht auch,
+   was jede bewirkt). Phase 4 bekommt die Antworten mit und fragt nicht noch einmal — jede
+   Rückfrage mitten im Lauf hält ihn an, bis jemand antwortet. Bei `--trocken` entfällt das: Es
+   wird nichts geschrieben.
 
 ### Im laufenden Betrieb ist der Monatslauf der Ausnahmefall
 
@@ -110,11 +134,14 @@ Schreibe das Ergebnis nach `50-gates.md`.
 ## Phase 2 — Auslesen
 
 Spawne den `receipt-reader` für die vorhandenen Belege. Gib ihm den Zeitraum, die Dateiliste und
-den Hinweis, dass er eine JSON-Zeile je Beleg zurückgeben soll.
+den Hinweis, dass er eine JSON-Zeile je Beleg zurückgeben soll. Zur Dateiliste gehören auch die
+Belege aus lexoffice, die `collect` nach `belege/` des Laufs geholt hat, mit
+`belege/lexoffice.jsonl` daneben — sie liegen nicht im Belegordner aus dem Context.
 
 Er beginnt mit `tools/belege_lesen.py` — dem deterministischen Teil — und arbeitet dann ab,
 was Urteil braucht: Scans, strukturierte Rechnungen, Nichtbelege und jede `pruefen`-Marke.
-Bei mehr als etwa 30 Belegen in Stapeln aufteilen — nicht ein Agent je Beleg.
+Bei mehr als etwa 30 Belegen in Stapeln aufteilen — nicht ein Agent je Beleg. Laufen die
+Stapel gleichzeitig, geben sie ihren Protokollabschnitt nur zurück (Agenten starten).
 
 Prüfe die Kopfzeile seiner Werkzeugausgabe: Stehen auffällig viele Lieferanten mit nur
 **einem** Beleg oder ohne erkannten Lieferanten, trägt die Gruppierung nicht — dann ist ein
@@ -128,6 +155,19 @@ Agenten schreiben nur ihr Memory und ihren Abschnitt in `agents.md`, und
 
 Spawne das `plausibility-gate` mit den Belegdaten und den Dateipfaden. Es prüft
 unabhängig gegen die Dokumente.
+
+Ab etwa 15 Belegen in **zwei Stapeln parallel** — zwei Agenten in einer Antwort, wie der Leser
+in Stapeln, nicht ein Agent je Beleg. Das Gate liest jedes Dokument selbst; parallel verkürzt
+sich die Wartezeit. Teile nach Lieferant, nicht nach Reihenfolge: Alle Belege eines Lieferanten
+und jede Dublette mit ihrem Gegenstück (`dublette_von`) gehören in denselben Stapel, sonst
+sieht keiner der beiden die ganze Gruppe für E-16 und die Dubletten. Sag jedem Stapel, welche
+Dateien der andere prüft, damit die Zählung Ordner gegen ausgewertete Belege (B-05) keine
+Lücke meldet, die keine ist. Beide Berichte führst du zu einem Ergebnis für Gate B zusammen.
+
+Ihren Protokollabschnitt geben beide Stapel nur zurück, mit dem Auftragsrahmen für Stapel
+(Agenten starten). Sind beide zurück, hängst du die Abschnitte nacheinander an `agents.md`
+an, unter `## plausibility-gate Stapel A — <zeitpunkt>` und
+`## plausibility-gate Stapel B — <zeitpunkt>`.
 
 - Blockierende Befunde → diese Belege gehen **nicht** weiter. Sammle sie für den Bericht.
 - Hinweise → mitführen, sie fließen in die Klassifikation ein.
@@ -144,7 +184,8 @@ nach `30-klassifikation.jsonl`.
 - Jede Klassifikation nennt eine Regel-ID (P-07). Fehlt sie → zurück an den Klassifizierer.
 - Widersprüche blocken: Reverse-Charge-Vermerk **und** Inlandsvorsteuer, oder Vorsteuerabzug
   trotz fehlender Pflichtangaben.
-- Alle `entscheidung_noetig` sammeln.
+- Alle `entscheidung_noetig` ohne Feld `entscheidung` sammeln — eine schon beantwortete Frage
+  kommt nach einer Wiederaufnahme nicht noch einmal.
 
 ### Entscheidungsvorlagen — gebündelt
 
@@ -156,34 +197,56 @@ Nenne ausdrücklich, welche Entscheidungen die Zahllast **nicht** ändern — be
 zahllastneutralen Sachverhalten ist das häufig so, und der Nutzer soll seine Aufmerksamkeit
 auf das Wesentliche richten können.
 
-Warte die Antworten ab. Übernimm sie in die Klassifikation und schlage vor, die Zuordnung in
-die Lieferantentabelle des Context aufzunehmen, damit dieselbe Frage nicht wiederkehrt. Der
-`tax-classifier` liest sie beim nächsten Lauf von dort.
+Warte die Antworten ab. Übernimm jede in `30-klassifikation.jsonl`: Setz das Feld
+`entscheidung: <gewählte Option>` und pass `behandlung`, `kategorie`, `steuersatz` und die
+Beträge (`netto_eur`, `steuer_eur`, `betrag_erfassung`) nach der gewählten Option an. Am Feld
+`entscheidung` erkennt das Erfassen, dass die Frage beantwortet ist; es erfasst die Zeile dann
+auch, wenn `konfidenz` noch `entscheidung_noetig` lautet.
+
+Schlage außerdem vor, die Zuordnung in die Lieferantentabelle des Context aufzunehmen, damit
+dieselbe Frage nicht wiederkehrt. Der `tax-classifier` liest sie beim nächsten Lauf von dort.
 
 ## Phase 4 — Erfassen
 
 **Bei `--trocken` überspringen.**
 
-Rufe die `record`-Skill mit der Klassifikation auf. Sie prüft vor jedem Anlegen gegen den
-Bestand (Dedup-Schlüssel Lieferant + Belegnummer + Belegdatum + Betrag, P-04) und schreibt
-`40-erfassung.jsonl` fortlaufend — das ist der Wiederaufnahmepunkt, falls der Lauf abbricht.
+Rufe die `record`-Skill mit der Klassifikation und den Freigaben aus Phase 0 auf. Sie erfasst
+über die Public API mit `tools/lexoffice.py`: Dublettenprüfung vor jedem Anlegen (P-04),
+Bestand und Zurücklesen danach, Haltepunkt bei jeder Abweichung. Die Ausnahmen — Bewirtung,
+Aufteilung, Gutschrift — legt sie in der Oberfläche an, die Zahlungen ordnet sie am Ende in
+einem Durchgang zu. `40-erfassung.jsonl` schreibt sie fortlaufend — das ist der
+Wiederaufnahmepunkt, falls der Lauf abbricht.
 
 Belege, die Gate A oder Gate B blockiert hat, werden **nicht** erfasst.
 
+Sobald `record` fertig ist: `monthly-auditor` im Hintergrund starten (Phase 6), dann Gate D.
+
 ## Phase 5 — Gate D: Abgleich
 
-Rufe die `check-return`-Skill auf. Im Trockenlauf weist sie die erwartete Voranmeldung aus und
-vergleicht sie mit dem Systemstand.
+Rufe die `check-return`-Skill auf; im vollen Lauf arbeitet das Audit währenddessen im
+Hintergrund. Im Trockenlauf weist sie die erwartete Voranmeldung aus und vergleicht sie mit dem
+Systemstand.
 
 Blockierende Abweichungen → melden und den Lauf als unvollständig kennzeichnen. Gemeldete
 Abweichungen (etwa gegengleiche Positionen, die um Cent auseinanderlaufen) → im Bericht
 hervorheben, ohne zu blockieren.
 
-## Phase 6 — Audit und Eval
+## Phase 6 — Audit und Eval, im Hintergrund
 
 Nicht im Trockenlauf.
 
-Spawne `monthly-auditor` (Stichprobe gegen die Dokumente) und anschließend `agent-evaluator`.
+Das Audit ändert nichts am System und muss erst vor der Übermittlung grün sein, nicht vor dem
+Bericht. Deshalb steht es nicht im Weg:
+
+1. `monthly-auditor` (Stichprobe gegen die Dokumente) startet direkt nach Phase 4 im
+   Hintergrund; Gate D läuft währenddessen.
+2. Der Abschlussbericht kommt **vor** dem Audit und sagt, dass erst nach grünem Audit
+   übermittelt wird.
+3. Kommt das Urteil, häng es an `00-lauf.md` an, leg es vor — Urteil zuerst, Befunde nach
+   Schwere — und schick eine Push-Nachricht (`PushNotification`, ein Satz mit dem Urteil).
+4. `agent-evaluator` startet nach dem Bericht im Hintergrund, sobald das Urteil des Audits
+   vorliegt: Dessen Befunde sind seine wichtigste Quelle. Seine Vorschläge legst du vor, wenn er
+   fertig ist; übernimm keinen davon selbst.
 
 ## Abschlussbericht
 
@@ -198,13 +261,15 @@ Erwartete Voranmeldung
 
 Belege       <n> gesammelt, <m> ausgelesen, <k> klassifiziert, <e> erfasst
 Gates        A <status> · B <status> · C <status> · D <status>
+Audit        läuft im Hintergrund, Urteil folgt mit Push-Nachricht | entfällt (trocken)
 Blockiert    <Belege mit Grund>
 Offen        <fehlende Belege, Logins, Entscheidungen>
 Zu klären    <gemeldete, nicht blockierende Abweichungen>
 ```
 
 Schließe mit dem ausdrücklichen Hinweis: **Es wurde nichts übermittelt.** Die Übermittlung
-ist allein Sache des Menschen (P-01).
+ist allein Sache des Menschen (P-01). Im vollen Lauf dazu: **Übermittelt wird erst nach grünem
+Audit.**
 
 ### Regelwerksversion nachziehen
 

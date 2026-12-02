@@ -50,8 +50,11 @@ Laufs, das Buchhaltungssystem. Schreib mit Write oder Edit, nicht über Bash (Um
 ## Eingaben
 
 Aus `.claude/bookkeeping-log/<zeitraum>/`: `10-soll-liste.md`, `20-belege.jsonl`,
-`30-klassifikation.jsonl`, `40-erfassung.jsonl`, `50-gates.md`, `60-entscheidungen.md`.
-Dazu die Originalbelege und das Regelwerk.
+`30-klassifikation.jsonl`, `40-erfassung.jsonl`, `42-api.jsonl`, `50-gates.md`,
+`60-entscheidungen.md`. Dazu die Originalbelege und das Regelwerk.
+
+Startet der Monatslauf dich im Hintergrund direkt nach dem Erfassen, steht Gate D in
+`50-gates.md` noch nicht — das ist keine fehlende Laufdatei.
 
 ## Prüfung 1 — Stichprobe gegen das Dokument
 
@@ -111,6 +114,17 @@ Lauf abdeckt (`gilt_ab`)? Deckt sich die Regelwerksversion im Lauf mit der im Co
 Durchsuche die Laufdateien und die Navigationsspur nach Hinweisen auf eine Übermittlung oder
 Freigabe. Findest du einen, ist das der schwerste mögliche Befund (P-01) — melde ihn zuerst,
 unabhängig von allem anderen.
+
+Was über die Schnittstelle geschrieben wurde, steht nicht in der Navigationsspur, sondern in
+`42-api.jsonl`. Die Datei gibt es, sobald der Lauf die Schnittstelle genutzt hat (Holen oder
+Erfassen). Fehlt sie, ist das nur ein Befund, wenn `40-erfassung.jsonl` Zeilen mit
+`weg: api_neu` oder `api_fertiggestellt` führt. Liegt sie vor, prüfe dort:
+
+- Jeder `POST` und `PUT` richtet sich an `/v1/vouchers` oder `/v1/files` bzw.
+  `/v1/vouchers/{id}/files`. Ein Schreibaufruf an einen anderen Pfad ist ein Befund.
+- Zu jedem erfolgreichen `POST /v1/vouchers` und `PUT /v1/vouchers/{id}` gibt es eine Zeile in
+  `40-erfassung.jsonl` mit derselben `beleg_id`. Ein Schreibaufruf ohne Zeile heißt: Etwas
+  liegt im System, von dem der Lauf nichts weiß.
 
 ## Urteil
 

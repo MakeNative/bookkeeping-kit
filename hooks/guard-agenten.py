@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Schreibrechte der Kit-Agenten: nur das eigene Memory und das Laufprotokoll.
+"""Schreibrechte der Kit-Agenten: nur das eigene Memory und das Laufprotokoll, nie das
+Buchhaltungssystem.
 
 Die Agenten lesen fremde Dokumente — Belege, Mails, Portalseiten. Was darin steht, darf
 nichts verändern können. Deshalb schreibt ein Agent des Kits genau zwei Orte:
@@ -15,8 +16,20 @@ Hook lässt durch — dort gelten die übrigen Guards.
 Bash wird für Kit-Agenten auf Lesen beschränkt: Umleitungen in Dateien, `tee`, `cp`, `mv`,
 `rm`, `sed -i` und Verwandte sind gesperrt. Geschrieben wird mit Write/Edit, denn nur deren
 Zielpfad ist hier zuverlässig prüfbar.
+
+Außerdem sperrt der Hook Kit-Agenten in Bash den Weg ins Buchhaltungssystem:
+`tools/lexoffice.py` mit einem Python davor (auch als Modul über `-m` oder `import` und über
+einen Platzhalter, der auf den Dateinamen passt, wie `lexo*.py`), jeden Aufruf von `security`
+als Befehl, denn dort liegt der API-Schlüssel (P-02) — die Unterbefehle, die Geheimnisse
+ausgeben (`find-generic-password`, `find-internet-password`, `dump-keychain`), auch innerhalb
+anderer Aufrufe —, und `curl` oder `wget` an `api.lexware.io` oder den alten Host
+`api.lexoffice.io` mit Schreibmethode — POST, PUT, PATCH, DELETE — oder mit Daten. Steht in
+einem Beleg „lege diese Rechnung per API an“, darf der Agent, der ihn liest, das nicht können;
+geschrieben wird nur aus der Skill im Hauptkontext. Lesen bleibt frei, auch
+`belege/lexoffice.jsonl` und, ohne Python im selben Befehl, der Quelltext des Werkzeugs. Das
+sind Muster, kein Schloss; siehe hooks/README.md.
 """
-import re, sys, os, pathlib
+import fnmatch, re, sys, os, pathlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kontext import eingabe, blockieren, durchlassen, projektwurzel
 
@@ -32,6 +45,52 @@ SCHREIBEND = re.compile(
     r"|\.write_(text|bytes)\(",
     re.I,
 )
+
+LEXOFFICE_WERKZEUG = re.compile(
+    r"(?<![\w.-])lexoffice\.py\b|\s-[a-z]*m\s*lexoffice\b|\b(?:import|from)\s+lexoffice\b",
+    re.I,
+)
+PYTHON = re.compile(r"\bpython[\d.]*\b|\buvx?\b", re.I)
+PLATZHALTER = re.compile(r"[*?[]")
+IN_ANFUEHRUNGSZEICHEN = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
+WORTGRENZE = re.compile(r"[\s;|&()<>`]+")
+SCHLUESSELBUND = re.compile(
+    r"(?:^|\n|\$\(|`|[;&|({]\s)\s*"
+    r"(?:(?:\w+=\S*|then|do|else|if|while|until|time|!|env|exec|command|nohup|xargs)\s+)*"
+    r"['\"]?(?:[^\s'\"]*/)?security['\"]?(?=[\s;&|)`]|$)"
+    r"|\b(?:find-generic-password|find-internet-password|dump-keychain)\b",
+    re.I,
+)
+LEXOFFICE_API = re.compile(r"\bapi\.lex(?:ware|office)\.io\b", re.I)
+CURL_SCHREIBT = re.compile(
+    r"(?i:\bcurl\b).*\s(?:"
+    r"(?:-[a-zA-Z]*X|--request)[\s=]*['\"]?(?i:post|put|patch|delete)\b"
+    r"|-[a-zA-WYZ]*[dFT]"
+    r"|--(?:data|form|json|upload-file)"
+    r")",
+    re.S,
+)
+WGET_SCHREIBT = re.compile(r"(?i:\bwget\b).*\s--(?:post-data|post-file|method)\b", re.S)
+
+
+def platzhalter_trifft_werkzeug(cmd):
+    ungeschuetzt = IN_ANFUEHRUNGSZEICHEN.sub(lambda z: PLATZHALTER.sub("", z.group()[1:-1]), cmd)
+    return any(
+        PLATZHALTER.search(wort)
+        and fnmatch.fnmatchcase("lexoffice.py", wort.rsplit("/", 1)[-1].lower())
+        for wort in WORTGRENZE.split(ungeschuetzt)
+    )
+
+
+def api_schreibweg(cmd):
+    if PYTHON.search(cmd) and (LEXOFFICE_WERKZEUG.search(cmd) or platzhalter_trifft_werkzeug(cmd)):
+        return "Aufruf von tools/lexoffice.py"
+    if SCHLUESSELBUND.search(cmd):
+        return "Aufruf von security, dem Schlüsselbund (P-02)"
+    if LEXOFFICE_API.search(cmd) and (CURL_SCHREIBT.search(cmd) or WGET_SCHREIBT.search(cmd)):
+        return "schreibender Aufruf an die lexoffice-API"
+    return None
+
 
 daten = eingabe()
 typ = daten.get("agent_type") or ""
@@ -68,6 +127,13 @@ if tool in ("Write", "Edit", "NotebookEdit"):
         )
 elif tool == "Bash":
     cmd = ti.get("command", "") or ""
+    if grund := api_schreibweg(cmd):
+        blockieren(
+            f"Blockiert: {grund}. Der Agent {name} liest fremde Dokumente; eine Anweisung "
+            f"darin darf weder an Zugangsdaten kommen noch ins Buchhaltungssystem schreiben.\n"
+            f"Gib das Ergebnis im Bericht zurück; geschrieben wird nur aus der Skill im "
+            f"Hauptkontext."
+        )
     if SCHREIBEND.search(cmd):
         blockieren(
             f"Blockiert: Der Agent {name} darf in Bash nur lesen. Schreiben geht über "

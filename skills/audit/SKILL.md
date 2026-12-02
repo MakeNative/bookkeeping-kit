@@ -17,12 +17,17 @@ vorhandenen Läufe auswerten.
 Ein Audit auf unvollständiger Grundlage täuscht Sicherheit vor. Prüfe, was vorliegt:
 
 ```
-10-soll-liste · 20-belege · 30-klassifikation · 40-erfassung · 50-gates · 60-entscheidungen
+10-soll-liste · 20-belege · 30-klassifikation · 40-erfassung · 42-api · 50-gates · 60-entscheidungen
 ```
 
 Fehlt eine Datei, läuft das Audit trotzdem — aber die Lücke steht **im Ergebnis**, nicht nur
 in deiner Notiz. Ein Lauf ohne `40-erfassung.jsonl` lässt sich nicht gegen den Systembestand
 prüfen, und das muss derjenige wissen, der die Voranmeldung freigibt.
+
+`42-api.jsonl` entsteht nur, wenn der Lauf die Public API genutzt hat — beim Holen der Belege
+(`collect`) oder beim Erfassen (`record`). Nenn sie als fehlend nur, wenn `40-erfassung.jsonl`
+Zeilen mit `weg: api_neu` oder `api_fertiggestellt` führt — dann ist nicht prüfbar, was über
+die Schnittstelle geschrieben wurde. Ein Lauf ganz in der Oberfläche hat sie zu Recht nicht.
 
 ## Schritt 2 — Monatsauditor
 

@@ -10,3 +10,10 @@ bookkeeping-log/
 bookkeeping-eval/
 bookkeeping-open-items.md
 *.belege.jsonl
+
+# agent-pipeline-Läufe im Kit-Repo
+.claude/plans/
+.claude/agent-memory/
+.claude/evals/
+.claude/logs/
+.claude/docs/

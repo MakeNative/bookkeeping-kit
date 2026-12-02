@@ -1,6 +1,6 @@
 ---
 name: collect
-description: "Stellt für einen Zeitraum zusammen, welche Belege es geben müsste und welche davon vorliegen — aus Belegordner, Postfächern, Anbieterportalen und Zahlungsmeldungen. Erzeugt die Soll-Liste und fordert nötige Logins gebündelt an. Triggers on: /bookkeeping-kit:collect <YYYY-MM>"
+description: "Stellt für einen Zeitraum zusammen, welche Belege es geben müsste und welche davon vorliegen — aus Belegordner, Buchhaltungssystem (Public API), Postfächern, Anbieterportalen und Zahlungsmeldungen. Erzeugt die Soll-Liste und fordert nötige Logins gleich zu Beginn gebündelt an, ohne darauf zu warten. Triggers on: /bookkeeping-kit:collect <YYYY-MM>"
 disable-model-invocation: true
 ---
 
@@ -60,10 +60,14 @@ Mail allein ist kein Weg, sondern ein Versuch: Auch bei `beleg_quelle: Mail` geh
 `portal` in den Context, für den Monat, in dem die Mail ausbleibt oder an eine andere
 Adresse ging.
 
-## Schritt 3 — Login-Check **vor** dem Sammeln
+## Schritt 3 — Login-Check sofort, ohne zu blockieren
 
-Öffne alle Portale aus Schritt 2, die für die Belege dieses Zeitraums gebraucht werden —
-auch die neu ermittelten —, und klassifiziere jedes:
+Gleich nach Schritt 2, **bevor** gesammelt wird: Logins hängen an einem Menschen. Er soll als
+Erstes davon wissen, und der Lauf arbeitet in der Zwischenzeit weiter.
+
+Öffne die Tabs **aller** Portale aus Schritt 2, die für die Belege dieses Zeitraums gebraucht
+werden — auch die neu ermittelten —, in einem Zug (ein Browser-Aufruf oder alle Aufrufe in einer
+Antwort). Warte einmal, dann bestimme je Tab den Status:
 
 | Status | Erkennung |
 |---|---|
@@ -76,7 +80,8 @@ Erweiterungseinstellungen. Verwechsle das nicht, sonst schickst du den Nutzer au
 Fährte.
 
 Schreibe `05-login-bedarf.md` und lege **alle betroffenen Tabs gleichzeitig offen**. Dann
-eine einzige Anforderung an den Nutzer, nicht fünf nacheinander:
+eine einzige Anforderung an den Nutzer, nicht fünf nacheinander — als Nachricht und zusätzlich
+als Push-Nachricht (`PushNotification`, ein Satz: welche Portale auf ihn warten):
 
 ```
 Portal      Status            Betrifft                 Tab
@@ -84,8 +89,13 @@ Portal      Status            Betrifft                 Tab
 <name>      domain_gesperrt   <n> Rechnungen           Freigabe nötig
 ```
 
-**Begleiteter Lauf:** warte, prüfe nach der Rückmeldung erneut, mach weiter.
-**Unbeaufsichtigter Lauf:** warte nicht. Hol alles Erreichbare, markiere den Rest als
+**Warte nicht darauf.** Arbeite währenddessen Schritt 4 Stufe 1 bis 3 ab — Belegordner,
+Buchhaltungssystem, Postfach — und prüfe danach die Tabs erneut.
+
+**Begleiteter Lauf:** Fehlen danach noch Logins und sind Portale die letzte offene Quelle,
+stell **eine** blockierende Rückfrage (AskUserQuestion) mit den übrigen Portalen. Nach der
+Rückmeldung erneut prüfen, weiter.
+**Unbeaufsichtigter Lauf:** keine Rückfrage. Hol alles Erreichbare, markiere den Rest als
 `portal_login_noetig` und trage ihn ins Offene-Punkte-Register ein.
 
 Gib niemals Zugangsdaten ein (P-02).
@@ -96,9 +106,51 @@ In dieser Reihenfolge, weil jede Stufe billiger ist als die nächste. Gesucht wi
 erwartetem Beleg**, nicht einmal pauschal für den Zeitraum:
 
 1. **Belegordner** — was schon da ist
-2. **Buchhaltungssystem** — Belege, die dort schon liegen, auch unter „zu prüfen"
+2. **Buchhaltungssystem** — Belege, die dort schon liegen, auch unter „zu prüfen"; mit dem
+   Werkzeug, siehe unten
 3. **Postfächer** — siehe unten
-4. **Portale** — jeder Beleg, der nach Stufe 1–3 noch fehlt, über den Weg aus Schritt 2
+4. **Portale** — jeder Beleg, der nach Stufe 1–3 noch fehlt, über den Weg aus Schritt 2,
+   gebündelt (unten)
+
+### Buchhaltungssystem: `tools/lexoffice.py holen`
+
+`<Kit>` ist der absolute Pfad des Plugins: die Zeile „Base directory for this skill“ dieser
+Skill, zwei Ebenen darüber. Ein relativer Pfad läuft im Mandantenprojekt ins Leere, dort liegt
+kein `tools/`. `<lauf>` ist der absolute Pfad des Laufordners
+`<Projektwurzel>/.claude/bookkeeping-log/<zeitraum>`.
+
+```bash
+python3 "<Kit>/tools/lexoffice.py" holen --zeitraum <JJJJ-MM> \
+    --ziel "<lauf>/belege/" --api-log "<lauf>/42-api.jsonl" \
+    --schluessel-dienst <api_schluessel_dienst> [--von JJJJ-MM-TT --bis JJJJ-MM-TT]
+```
+
+Statt durch die Belegliste zu klicken: Das Werkzeug holt die Eingangsrechnungen und
+Gutschriften des Zeitraums in jedem Status samt Originaldatei — meist PDF mit Textebene — nach
+`belege/` des Laufs und schreibt die Zuordnung Datei → Beleg-ID nach `belege/lexoffice.jsonl`.
+Daran erkennen `receipt-reader` und `record`, dass ein Beleg schon im System liegt: Er wird
+dann fertiggestellt statt ein zweites Mal hochgeladen. Vorhandene Dateien überschreibt es
+nicht, ein zweiter Aufruf ist unschädlich. `--von`/`--bis` ersetzen das Datumsfenster, das
+sonst der Zeitraum ist.
+
+Die Dateien heißen `lx_<lieferant>_<JJJJ-MM-TT>_<belegnr>[_<n>].<endung>`; ohne Belegnummer
+stehen dort die ersten 8 Zeichen der Beleg-ID, `_<n>` ab der zweiten Datei eines Belegs. Tragen
+zwei Belege dieselbe Nummer, dasselbe Datum und denselben Kontakt, unterscheidet sie ein
+angehängtes `_<erste 8 Zeichen der ID>`.
+
+Je Datei steht eine Zeile mit `status` auf stdout:
+
+| Status | Bedeutung | Weiter |
+|---|---|---|
+| `gespeichert` | neu nach `belege/` abgelegt | geholt |
+| `vorhanden` | lag schon dort, nichts überschrieben | geholt |
+| `fehlgeschlagen` | Beleg oder Datei nicht lesbar, Grund in `begruendung` | nicht geholt: Der Beleg läuft weiter über Postfach und Portale, den Grund nennst du im Bericht |
+| `ohne_datei` | der Beleg liegt in lexoffice ohne Dokument | nicht geholt wie oben, dazu ein Prüffall im Bericht |
+
+Exit 0 heißt durchgelaufen, auch wenn einzelne Dateien `fehlgeschlagen` oder `ohne_datei` sind;
+die Zusammenfassung steht auf stderr. Endet es anders, oder fehlt
+`buchhaltungssystem.api_schluessel_dienst` im Context, sieh die Belegliste wie bisher in der
+Oberfläche durch und nenn das im Bericht.
 
 ### Postfachsuche
 
@@ -108,6 +160,9 @@ zu Ende.
 
 - Je Beleg suchen: Händlername **und** Absenderdomain, Zeitfenster Zahlungsdatum −10 bis
   +3 Tage, wahlweise der Betrag (`"99,00" OR "99.00"`).
+- **Alle Suchen in einem Zug parallel:** je erwartetem Beleg eine Suche, alle als mehrere
+  Werkzeugaufrufe in einer Antwort; die Anhänge der Treffer ebenso parallel laden. Keine Suche
+  hängt von einer anderen ab, und jede Runde einzeln kostet Wartezeit.
 - **Nicht** auf `has:attachment` einschränken. Eine HTML-Rechnung oder Bestellbestätigung mit
   Pflichtangaben ist ein Beleg; eine Mail mit Download-Link führt zum Beleg.
 - Alle Empfängeradressen aus dem Context abdecken (`mail.konten[].empfaengt`). Ein verbundenes
@@ -119,6 +174,21 @@ zu Ende.
   mit `cupsfilter`. So bleibt sie hochladbar und auf die Mail zurückführbar.
 - Eine Zahlungsmail mit Link zur Rechnung („receipt here“) ist ein Wegweiser, kein Beleg: den
   Bezugsweg ins Portal daraus ableiten (Schritt 2).
+
+### Portale gebündelt
+
+Nach der zweiten Prüfung der Tabs (Schritt 3), für die Belege, die nach Stufe 1–3 noch fehlen.
+Klick für Klick kostet jede Aktion eine eigene Runde mit Bildschirmabzug und Pause:
+
+- Alle Portale mit fehlenden Belegen in einem Zug ansteuern, direkt auf die Rechnungsseite aus
+  `portal` im Context — nicht über Startseite und Menü.
+- Je Portal die Download-Schritte als **einen** Browser-Aufruf statt Klick für Klick, etwa ein
+  Skript im Seitenkontext, das die Rechnungen des Zeitraums der Reihe nach herunterlädt.
+- Statt fester Pausen nach jeder Aktion: einmal nach dem Laden warten, dann prüfen, ob das
+  Element da ist. Eine feste Pause ist entweder zu lang oder zu kurz.
+- Die Downloads am Ende in einem Schritt ablegen: je Datei eine Kopie mit Namen nach Schema im
+  Belegordner (unten). Kopieren, nicht verschieben — `mv` in den Belegordner sperrt
+  `hooks/guard-originale.py` (P-05).
 
 ### Wann `fehlt` zulässig ist
 
@@ -167,6 +237,7 @@ dieses Register wird eine Rechnung, die erst im Folgemonat erscheint, nie wieder
 Zeitraum <x>: <n> Belege erwartet, <v> vorhanden, <f> offen
 Offen:
   <lieferant> — <status> — <versucht> — <begruendung>
+Prüffälle: <lexoffice-Beleg ohne Dokument — ID, Nummer, Lieferant>
 Neu ermittelte Bezugswege (in den Context geschrieben): <Liste>
 Zahlungen ohne Belegerwartung: <Liste mit Grund, z. B. Guthabenaufladung>
 Ausgeschlossen: <Liste>

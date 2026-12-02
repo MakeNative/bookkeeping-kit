@@ -51,6 +51,13 @@ buchhaltungssystem:
   name:                        # z. B. lexoffice
   url:
   ui_doku: docs/LEXOFFICE_UI.md   # systemabhängige Bedienhinweise im Plugin
+  api_schluessel_dienst: lexoffice-api   # Schlüsselbund-Dienst des Public-API-Schlüssels; leer = nur Oberfläche
+
+freigaben:                               # stehende Freigaben; Wirkung: Skill record im Plugin, „Vor dem ersten Beleg“
+  hochladen: ja                          # ja | nur_vorbereiten
+  zu_pruefen_fertigstellen: ja           # ja | nein
+  zuordnung: exakt                       # exakt | kurstoleranz
+  seit: <JJJJ-MM-TT>
 
 ordner:
   eingangsrechnungen:          # absoluter Pfad, <JJJJ> als Platzhalter erlaubt
@@ -107,6 +114,8 @@ altbestand:
   ohne von Hand gepflegte Einträge zu überschreiben.
 - Der Sammler schreibt gelernte Portalwege und Login-Eigenschaften zurück — Skills haben
   kein eigenes Gedächtnis, diese Datei ist ihr Gedächtnis.
+- Den API-Schlüssel legt der Mensch im macOS-Schlüsselbund ab, nie in dieser Datei; hier
+  steht nur der Dienstname (`docs/LEXOFFICE_UI.md`, „Public API“).
 - Ändert sich die Besteuerungsart, der Turnus oder die Dauerfristverlängerung, muss der
   nächste Lauf das erkennen. Deshalb werden diese Felder bei jedem Lauf gegen das System
   geprüft, nicht nur bei `adopt`.
