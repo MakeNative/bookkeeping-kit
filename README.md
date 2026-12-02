@@ -8,7 +8,7 @@ gegenprüfen — mit Regelwerk, Quality Gates, Audit und Eval.
 liegt im jeweiligen Mandantenprojekt unter `.claude/docs/COMPANY_CONTEXT.md`. Dasselbe Kit
 bedient beliebig viele Unternehmen.
 
-> Status: **vollständig angelegt** (v0.6.0). Alle Phasen, Gates, Hooks und Agenten sind
+> Status: **vollständig angelegt** (v0.6.1). Alle Phasen, Gates, Hooks und Agenten sind
 > beschrieben. Auslese- und Klassifizierlogik sind gegen einen bereits gebuchten Monat
 > trockengelaufen (`docs/TROCKENLAUF.md`).
 

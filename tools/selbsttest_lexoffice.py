@@ -135,11 +135,11 @@ class Lexoffice:
             if v is not None:
                 q[k] = ",".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v)
         aufruf = dict(methode=methode.upper(), pfad=pfad, query=q, json=copy.deepcopy(nutzlast),
-                      datei=dateiname, accept=accept, zeit=self.uhr.zeit(), status=None)
+                      datei=dateiname, accept=accept, zeit=self.uhr.zeit(), status=None, antwort=None)
         self.aufrufe.append(aufruf)
         self.uhr.jetzt += LATENZ
         status, kopf, inhalt = self.verteilen(aufruf, dateiinhalt)
-        aufruf["status"] = status
+        aufruf["status"], aufruf["antwort"] = status, inhalt
         return status, kopf, inhalt
 
     def verteilen(self, x, dateiinhalt):
@@ -176,7 +176,7 @@ class Lexoffice:
         von, bis = q.get("voucherDateFrom", "")[:10], q.get("voucherDateTo", "")[:10]
         treffer = sorted((b for b in self.belege.values()
                           if b["type"] in typen and ("any" in stati or b["voucherStatus"] in stati)
-                          and q.get("voucherNumber", b["voucherNumber"]) == b["voucherNumber"]
+                          and q.get("voucherNumber", "") in (b["voucherNumber"] or "")
                           and von <= b["voucherDate"][:10]
                           and (not bis or b["voucherDate"][:10] <= bis)),
                          key=lambda b: (b["voucherDate"], b["id"]))
@@ -1159,6 +1159,75 @@ def _():
     ist = (ergebnis(e, "TEST-0351")[:2], nummern(a), e.rc)
     assert ist == (("abweichung", offen), [], 2), \
         f"S1 LIVE-1 Sicherung (Status und Beleg, danach angelegt, Exit): {ist}"
+
+
+UMSATZ_VORGEBUCHT = {"TEST-0361": "f1a70361-7e57-4000-8000-00000000b361",
+                     "TEST-0362": "f1a70362-7e57-4000-8000-00000000b362"}
+
+
+def vorgebucht_lauf(trocken):
+    a = Lexoffice()
+    offen = a.beleg(status="unchecked", kontakt=None, version=2, datum="2026-11-06", brutto=59.50,
+                    steuer=9.50)
+    entschieden = dict(konfidenz="entscheidung_noetig", entscheidung="inland_19", vorlage=dict(
+        sachverhalt="Nutzung betrieblich oder privat", optionen=["inland_19", "kein_vorsteuerabzug"]))
+    mit_null, belegzeile_null = eingang("TEST-0364", belegdatum="2026-11-08")
+    e = einmal(a, eingang("TEST-0361", lexoffice_id=offen, belegdatum="2026-11-06", brutto=59.50,
+                          saetze=((19, 50.00, 9.50),), netto_eur=50.00, steuer_eur=9.50,
+                          umsatz_vorgebucht=UMSATZ_VORGEBUCHT["TEST-0361"]),
+               eingang("TEST-0362", umsatz_vorgebucht=UMSATZ_VORGEBUCHT["TEST-0362"], **entschieden),
+               eingang("TEST-0363", belegdatum="2026-11-07", umsatz_vorgebucht=""),
+               (dict(mit_null, umsatz_vorgebucht=None), belegzeile_null),
+               zu_pruefen_fertigstellen=True, trocken=trocken)
+    return a, e, offen
+
+
+def umsatz_gemeldet(z, nr):
+    grund = str(z.get("begruendung") or "")
+    return (z.get("status"), grund.startswith("Umsatz schon per Kategorie gebucht"),
+            UMSATZ_VORGEBUCHT[nr] in grund)
+
+
+@fall("S1-36 Q-1 umsatz_vorgebucht, auch mit lexoffice_id oder entscheidung: übersprungen 'Umsatz schon per Kategorie gebucht …' mit Umsatz-ID, kein Schreibaufruf, im Trockenlauf nicht geplant; Q-2 leer oder null unverändert")
+def _():
+    a, e, offen = vorgebucht_lauf(trocken=False)
+    _, t, _ = vorgebucht_lauf(trocken=True)
+    ist = {nr: (umsatz_gemeldet(letzte(e, nr), nr), umsatz_gemeldet(ausgegeben(t, nr), nr))
+           for nr in UMSATZ_VORGEBUCHT}
+    gruende = {nr: letzte(e, nr).get("begruendung") for nr in UMSATZ_VORGEBUCHT}
+    assert ist == {nr: (("uebersprungen", True, True),) * 2 for nr in UMSATZ_VORGEBUCHT}, \
+        f"S1/Q-1 umsatz_vorgebucht (Status, Grund beginnt mit 'Umsatz schon per Kategorie gebucht', " \
+        f"nennt Umsatz-ID; erfassen, Trockenlauf): {ist}; Gründe {gruende}"
+    puts = [x["pfad"] for x in a.schreibend() if x["methode"] == "PUT"]
+    ist = (nummern(a), puts, a.belege[offen]["voucherStatus"])
+    assert ist == (["TEST-0363", "TEST-0364"], [], "unchecked"), \
+        f"S1/Q-1 kein Schreibaufruf für TEST-0361 und TEST-0362 (angelegt, PUT, Status des " \
+        f"'zu prüfen'-Belegs): {ist}"
+    ist = {nr: (letzte(e, nr).get("status"), ausgegeben(t, nr).get("status"))
+           for nr in ("TEST-0363", "TEST-0364")}
+    assert ist == {nr: ("angelegt", "geplant") for nr in ist}, \
+        f"S1/Q-2 umsatz_vorgebucht leer oder null läuft unverändert (Status erfassen, Trockenlauf): {ist}"
+
+
+def gelistet(a, nr):
+    abfragen = [x for x in a.aufrufe if x["pfad"] == "/v1/voucherlist" and x["status"] == 200
+                and x["query"].get("voucherNumber") == nr]
+    return sorted({e.get("voucherNumber") for x in abfragen for e in json.loads(x["antwort"])["content"]})
+
+
+@fall("S1-37 Q-3 voucherNumber-Filter liefert Teilstrings: 'TEST-0100-1' (anderes Datum, anderer Betrag) ist kein Teiltreffer für 'TEST-0100', der Beleg wird angelegt")
+def _():
+    a = Lexoffice()
+    laenger = a.beleg(nummer="TEST-0100-1", datum="2026-11-20", brutto=47.60, steuer=7.60)
+    e = einmal(a, eingang("TEST-0100"))
+    assert gelistet(a, "TEST-0100") == ["TEST-0100-1"], \
+        f"S1/Q-3 Attrappe wie die echte API, Filter voucherNumber=TEST-0100 liefert: " \
+        f"{gelistet(a, 'TEST-0100')}"
+    status, beleg_id, _ = ergebnis(e, "TEST-0100")
+    ist = (status, nummern(a), a.ids("TEST-0100") == [beleg_id], a.ids("TEST-0100-1"), e.rc)
+    assert ist == ("angelegt", ["TEST-0100"], True, [laenger], 0), \
+        f"S1/Q-3 nur exakt gleiche Nummer ist Dublette oder Teiltreffer (Status, angelegt, Beleg-ID der " \
+        f"Zeile, TEST-0100-1 bleibt, Exit): {ist}; Zeile {letzte(e, 'TEST-0100')}"
 
 
 VERSTOESSE = []

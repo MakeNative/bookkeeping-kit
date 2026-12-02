@@ -74,7 +74,7 @@ System hinter sich. Was davon schon erledigt ist, wird übernommen, nicht neu ge
 
 | Schritt | Schon erledigt, wenn … | Quelle |
 |---|---|---|
-| Umsatz einordnen | er im System zugeordnet ist (`bookingState`) | System, nicht Datei |
+| Umsatz einordnen | er im System zugeordnet ist (`bookingState`) — per Kategorie ohne Beleg nur bei `kein_beleg_erwartet` (Schritt 1) | System, nicht Datei |
 | Beleg suchen | Soll-Liste ihn `vorhanden` führt oder eine Datei im Belegordner bzw. in `belege/` des Laufs ihm zugeordnet ist | `10-soll-liste.md`, Feld `beleg` in `70-umsaetze.jsonl` |
 | Bezugsweg ermitteln | der Lieferant im Context `beleg_quelle` **und** `portal` hat | Context |
 | Auslesen | die Datei in `20-belege.jsonl` steht (gleicher Pfad oder gleicher Hash) | `20-belege.jsonl` |
@@ -102,13 +102,15 @@ rufst jeden Baustein nur mit der offenen Restmenge auf.
 
 ## Schritt 1 — Kontoumsätze ziehen und einordnen
 
-Alle **nicht zugeordneten** Umsätze des Zeitraums aus dem System lesen
-(`docs/LEXOFFICE_UI.md`, „Kontoumsätze lesen") und je Umsatz einordnen. Die Ursachen sind die
-von `check-return` Prüfung 7, damit Anfang und Ende dieselbe Sprache sprechen:
+Alle **nicht zugeordneten** Umsätze des Zeitraums aus dem System lesen, dazu die per Kategorie
+ohne Beleg gebuchten (`docs/LEXOFFICE_UI.md`, „Kontoumsätze und Belege lesen“), und je Umsatz
+einordnen. Die Ursachen sind die von `check-return` Prüfung 7, damit Anfang und Ende dieselbe
+Sprache sprechen:
 
 | Status | Erkennung | Weiter mit |
 |---|---|---|
-| `kein_beleg_erwartet` | Finanzamt, Krankenkasse, Künstlersozialkasse, Lohn, Umbuchung — **erst** prüfen, ob das System dafür einen Beleg hat (Lohnbelege `LG-…`/`LS-…`, Steuerbescheide); dann `beleg_unverknuepft` | Schritt 5, „Ohne Beleg“ |
+| `kein_beleg_erwartet` | Finanzamt, Krankenkasse, Künstlersozialkasse, Lohn, Umbuchung — **erst** prüfen, ob das System dafür einen Beleg hat (Lohnbelege `LG-…`/`LS-…`, Steuerbescheide); dann `beleg_unverknuepft` bzw. `kategorie_ohne_beleg` | Schritt 5, „Ohne Beleg“; schon per Kategorie gebucht: erledigt |
+| `kategorie_ohne_beleg` | per Kategorie ohne Beleg gebucht: `bookingState: COMPLETELY_ASSIGNED`, `proposal.proposalType: CATEGORY`, `proposalReviewResult: ACCEPTED` | Schritt 2 |
 | `beleg_unverknuepft` | passender Beleg liegt im System, auch unter „zu prüfen" | Schritt 4 |
 | `beleg_anderer_monat` | passender Beleg mit Datum in einem anderen Zeitraum | Schritt 4 bzw. `correction` |
 | `beleg_fehlt` | alles andere | Schritt 2 |
@@ -116,15 +118,21 @@ von `check-return` Prüfung 7, damit Anfang und Ende dieselbe Sprache sprechen:
 „Passend" heißt wie im Zuordnungsdurchgang von `record`. Mehrere Kandidaten → nicht wählen,
 beide notieren und in der Übergabe am Ende unter den Sonderfällen vorlegen.
 
+`kategorie_ohne_beleg` geht den Weg von `beleg_fehlt` und behält seinen Status: Der Beleg
+fehlt, gebucht ist der Betrag aber schon. `record` erfasst den Beleg erst, wenn die
+Kategorie-Buchung gelöst ist, und das braucht das Ja des Menschen; bis dahin ist er ein
+Prüffall für die Übergabe am Ende.
+
 Umsätze früherer Zeiträume nur zählen und auf das Register verweisen.
 
 ## Schritt 2 — Belege holen: `collect`
 
-Rufe `collect` für den Zeitraum auf, mit **den Umsätzen `beleg_fehlt` als Erwartung**
-(`collect` Schritt 1, Quelle `zahlung`). `collect` ermittelt die Bezugswege, schickt gleich
-danach die Login-Bitte los, ohne auf sie zu warten, holt die Belege aus lexoffice mit dem
-Werkzeug, durchsucht die Postfächer je Beleg parallel, holt aus den Portalen gebündelt, legt
-die Dateien nach Namensschema ab, schreibt neue Bezugswege in den Context und die Soll-Liste.
+Rufe `collect` für den Zeitraum auf, mit **den Umsätzen `beleg_fehlt` und
+`kategorie_ohne_beleg` als Erwartung** (`collect` Schritt 1, Quelle `zahlung`). `collect`
+ermittelt die Bezugswege, schickt gleich danach die Login-Bitte los, ohne auf sie zu warten,
+holt die Belege aus lexoffice mit dem Werkzeug, durchsucht die Postfächer je Beleg parallel,
+holt aus den Portalen gebündelt, legt die Dateien nach Namensschema ab, schreibt neue
+Bezugswege in den Context und die Soll-Liste.
 
 Die Login-Bitte ist die **Übergabe am Anfang**. Fehlen Freigaben (Schritt 0), frag sie direkt
 nach dem Login-Check von `collect`, mit oder ohne Login-Bitte, so wie `record` es beschreibt
@@ -146,7 +154,8 @@ für die Übergabe am Ende.
 1. `receipt-reader`, dann `plausibility-gate` — Auftragsrahmen und Ablauf wie `monthly-run`
    Phase 2 und 3a.
 2. Je Umsatz prüfen, ob der gelesene Beleg zu ihm passt (Betrag, Lieferant, Datum). Passt er
-   nicht, oder blockiert Gate B ihn → zurück auf `beleg_fehlt`.
+   nicht, oder blockiert Gate B ihn → zurück auf `beleg_fehlt`; ein `kategorie_ohne_beleg`
+   behält seinen Status aus Schritt 1.
 3. `tax-classifier` und Gate C wie `monthly-run` Phase 3b. Die Entscheidungsvorlagen schreibst
    du nach `60-entscheidungen.md`, legst sie aber **nicht** jetzt vor, sondern in der Übergabe
    am Ende. Was keine Entscheidung braucht, geht ohne Warten weiter.
@@ -175,8 +184,8 @@ und frag es direkt hintereinander ab, ohne Arbeit dazwischen; dazu eine Push-Nac
 1. **Entscheidungsvorlagen** aus `60-entscheidungen.md`, wie `monthly-run`
    „Entscheidungsvorlagen“: je Vorlage Sachverhalt, Optionen, Empfehlung, Wirkung auf die
    Zahllast in Cent.
-2. **Nicht auffindbar:** je Umsatz, der noch `beleg_fehlt` ist, mit dem, was `collect`
-   versucht hat (`versucht` aus der Soll-Liste):
+2. **Nicht auffindbar:** je Umsatz, der noch `beleg_fehlt` ist oder als `kategorie_ohne_beleg`
+   noch keinen Beleg hat, mit dem, was `collect` versucht hat (`versucht` aus der Soll-Liste):
    - **liegt woanders** → der Mensch nennt Postfach oder Ort; zurück zu Schritt 2, nur für ihn
    - **Papierbeleg** → er legt Foto oder Scan in den Belegordner; zurück zu Schritt 3
    - **gibt es nicht** → Eigenbeleg nötig, ins Register

@@ -27,10 +27,15 @@ Drei Quellen:
 3. **Ausgangsrechnungen** aus dem Ausgangsordner und dem Buchhaltungssystem.
 
 Ruft `match-receipts` dich auf, ist die Erwartung vorgegeben: die Kontoumsätze mit Status
-`beleg_fehlt` aus `70-umsaetze.jsonl`. Dann nur diese, ohne Lieferantenliste und
-Ausgangsseite, und je Eintrag die `umsatz_id` mitführen.
+`beleg_fehlt` oder `kategorie_ohne_beleg` aus `70-umsaetze.jsonl`. Dann nur diese, ohne
+Lieferantenliste und Ausgangsseite, und je Eintrag die `umsatz_id` mitführen.
 
 Beachte dabei:
+- Ein Umsatz `kategorie_ohne_beleg` — lexoffice hat ihn per angenommenem Kategorie-Vorschlag
+  gebucht, ohne den Beleg, der dazugehört (`docs/LEXOFFICE_UI.md`, „Kontoumsätze und Belege
+  lesen“) — ist nicht erledigt. Seinen Beleg suchst du wie jeden anderen; findet ihn keine
+  Stufe, ist er `fehlt` wie jeder andere, mit der Ursache „Kategorie-Buchung ohne Beleg“ in
+  `begruendung`. So zählt Gate A ihn als fehlenden Beleg.
 - Guthabenaufladungen sind **keine** Belege (E-11) — sie erzeugen keine Erwartung auf einen
   Beleg in gleicher Höhe, sondern den Hinweis auf eine spätere periodische Rechnung.
 - Lieferanten mit Muster M-08 rechnen verspätet ab → Status `noch_nicht_ausgestellt` (E-12).
@@ -223,7 +228,8 @@ status        vorhanden | fehlt | portal_login_noetig | domain_gesperrt | papier
 bezugsweg     mail:<absender> | portal:<url> | papier | system
 datei         Pfad, falls vorhanden
 versucht      bei fehlt: jede Stufe mit Ergebnis (Schritt 4)
-begruendung   bei allem außer "vorhanden"
+begruendung   bei allem außer "vorhanden"; aus einem Umsatz kategorie_ohne_beleg mit der
+              Ursache „Kategorie-Buchung ohne Beleg“
 ```
 
 ## Schritt 6 — Offene Punkte fortschreiben

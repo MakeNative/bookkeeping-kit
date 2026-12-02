@@ -91,17 +91,27 @@ Prüfe zusätzlich den Nummernkreis der Ausgangsrechnungen auf Lücken und auf S
 Belege, die keinem Kontoumsatz zugeordnet sind, blähen die offenen Posten auf — und die sind
 bei Ist-Versteuerung die Grundlage von Prüfung 6. Melde unzugeordnete Belege.
 
-Prüfe auch die Gegenrichtung: **Kontoumsätze des Zeitraums ohne Zuordnung.** Jeder davon ist
-entweder ein Beleg, der fehlt, oder eine Verknüpfung, die fehlt — beides sieht man sonst erst
-in der Bankansicht des Systems. Gliedere jeden nach Ursache:
+Prüfe auch die Gegenrichtung: **Kontoumsätze des Zeitraums ohne Zuordnung** — dazu zählen
+auch die, die lexoffice per angenommenem Kategorie-Vorschlag ohne Beleg gebucht hat, außer
+`kein_beleg_erwartet`, für die kein Beleg im System liegt. Jeder davon ist entweder ein Beleg,
+der fehlt, oder eine Verknüpfung, die fehlt — beides sieht man sonst erst in der Bankansicht
+des Systems. Gliedere jeden nach Ursache:
 
 ```
-beleg_fehlt          Soll-Liste führt ihn als offen        → Vorsteuer fehlt in der Meldung
-beleg_unverknuepft   Beleg liegt im System, ohne Zuordnung → Zuordnung nachholen (`record`)
-beleg_anderer_monat  Beleg datiert in einem anderen Zeitraum, etwa Rechnung 30.09., Zahlung 01.10.
-kein_beleg_erwartet  Steuer, Sozialversicherung, Lohn      → ohne Beleg zuordnen (Mensch)
-unerklaert           in keiner Liste                       → blockierend: die Soll-Liste ist unvollständig
+beleg_fehlt           Soll-Liste führt ihn als offen        → Vorsteuer fehlt in der Meldung
+kategorie_ohne_beleg  per Kategorie ohne Beleg gebucht      → Beleg fehlt, Kategorie-Buchung lösen (`record`)
+beleg_unverknuepft    Beleg liegt im System, ohne Zuordnung → Zuordnung nachholen (`record`)
+beleg_anderer_monat   Beleg datiert in einem anderen Zeitraum, etwa Rechnung 30.09., Zahlung 01.10.
+kein_beleg_erwartet   Steuer, Sozialversicherung, Lohn      → ohne Beleg zuordnen (Mensch)
+unerklaert            in keiner Liste                       → blockierend: die Soll-Liste ist unvollständig
 ```
+
+`kategorie_ohne_beleg` erkennst du an `bookingState: COMPLETELY_ASSIGNED` mit
+`proposal.proposalType: CATEGORY` und `proposalReviewResult: ACCEPTED` (`docs/LEXOFFICE_UI.md`,
+„Kontoumsätze und Belege lesen“); er geht `beleg_fehlt` vor, auch wenn die Soll-Liste ihn als
+`fehlt` führt. Er zählt als fehlender Beleg, steht aber mit eigener Summe im Bericht: Erfasst
+wird der Beleg erst, wenn die Kategorie-Buchung gelöst ist, sonst steht der Betrag doppelt in
+der Buchhaltung.
 
 `unerklaert` blockiert, weil dann die Erwartung aus Phase 1 nicht alle Zahlungen kennt. Die
 Summe je Ursache gehört in den Bericht. Umsätze früherer Zeiträume nur zählen und auf das

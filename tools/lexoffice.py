@@ -468,6 +468,13 @@ def kopf_aus(k, b):
         behandlung=k.get("behandlung"), kategorie=k.get("kategorie"), regel=k.get("regel"))
 
 
+def vorgebuchter_umsatz(k):
+    wert = k.get("umsatz_vorgebucht")
+    if isinstance(wert, str):
+        return wert.strip() or None
+    return json.dumps(wert, ensure_ascii=False) if wert else None
+
+
 def ist_gutschrift(k, b):
     arten = {(text(z.get(f)) or "").lower() for z in (k, b) for f in ("belegtyp", "belegart")}
     if arten & {"gutschrift", "purchasecreditnote"}:
@@ -590,7 +597,8 @@ class Vorhaben:
 def dublette(v, treffer):
     eigen = v.lexoffice_id
     exakt, teil = [], []
-    for e in treffer:
+    gleiche_nummer = [e for e in treffer if text(e.get("voucherNumber")) == v.kopf["belegnr"]]
+    for e in gleiche_nummer:
         if not text(e.get("id")) or e.get("id") == eigen:
             continue
         abweichend = []
@@ -759,6 +767,9 @@ class Erfassung:
         return eintraege, gefunden, fehlend, list(dict.fromkeys(aus_register))
 
     def vorhaben(self, k, b, kopf):
+        if umsatz := vorgebuchter_umsatz(k):
+            raise Uebersprungen(f"Umsatz schon per Kategorie gebucht: {umsatz} — erst die Kategorie-Buchung "
+                                f"lösen (Mensch), dann erfassen und zuordnen")
         entschieden = k.get("entscheidung") not in (None, "", [], {})
         if (k.get("konfidenz") == "entscheidung_noetig" or k.get("vorlage")) and not entschieden:
             raise Uebersprungen("Entscheidung offen: wartet auf den Menschen")

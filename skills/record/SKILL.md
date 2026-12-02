@@ -60,6 +60,20 @@ und stehen im Bericht — das ist richtig so.
    seiner Zusammenfassung Bestand vorher und nachher; vor dem ersten Beleg in der Oberfläche
    zählst du selbst: alle Belege und, wenn du dort „zu prüfen“-Belege fertigstellst, die unter
    „zu prüfen“.
+5. **Vorgebuchte Umsätze.** Hat lexoffice einen Kontoumsatz schon per angenommenem
+   Kategorie-Vorschlag ohne Beleg gebucht, bucht ein Beleg dazu — angelegt oder „zu prüfen“
+   fertiggestellt — den Betrag ein zweites Mal. Lies deshalb die Umsätze über die interne
+   Schnittstelle, nur lesend (`docs/LEXOFFICE_UI.md`, „Kontoumsätze und Belege lesen“;
+   Kategorie ohne Beleg heißt `bookingState: COMPLETELY_ASSIGNED` mit
+   `proposal.proposalType: CATEGORY` und `proposalReviewResult: ACCEPTED`), und zwar von
+   Zeitraumbeginn −5 bis Zeitraumende +10 Tage: So weit kann der Umsatz zu einem Beleg des
+   Zeitraums nach der Zuordnungsregel liegen. Liegt das Belegdatum einer Zeile außerhalb des
+   Zeitraums, lies für sie auch die Umsätze von ihrem Belegdatum −5 bis +10 Tage. Passt eine Zeile
+   der Klassifikation zu einem solchen Umsatz — Empfänger ist der Lieferant, Betrag nach der
+   Zuordnungsregel (Zuordnungsdurchgang), Belegdatum zwischen Umsatzdatum −10 und +5 Tagen —,
+   setz in ihr `umsatz_vorgebucht` auf die Umsatz-ID (`financialTransactionId`). Das Werkzeug
+   lässt sie dann aus (Tabelle „Übersprungene“). Vor jedem weiteren Aufruf des Werkzeugs, auch
+   mit `--nur`, prüfst du neu.
 
 ## Erfassen mit dem Werkzeug
 
@@ -88,13 +102,14 @@ die Belegzeile aus `20-belege.jsonl` mit gleichem `belegnr` und `lieferant`, son
 ```
 30-klassifikation.jsonl  belegnr · lieferant · richtung · datei · lexoffice_id · behandlung
                          kategorie · steuersatz · netto_eur · steuer_eur · betrag_erfassung
-                         aufteilung · regel · konfidenz
+                         aufteilung · regel · konfidenz · umsatz_vorgebucht
 20-belege.jsonl          belegnr · lieferant · belegdatum (JJJJ-MM-TT) · waehrung · netto
                          steuer · brutto · saetze [{satz, netto, steuer}] · datei · lexoffice_id
 ```
 
 Die Namen der Klassifikation stammen aus `agents/tax-classifier.md` („Was du ausgibst“), die
-der Belegzeile aus `agents/receipt-reader.md` („Rückgabe“). Dazu liest das Werkzeug
+der Belegzeile aus `agents/receipt-reader.md` („Rückgabe“); `umsatz_vorgebucht` setzt du
+selbst („Vor dem ersten Beleg“, Schritt 5). Dazu liest das Werkzeug
 `entscheidung`, das die aufrufende Skill setzt, wenn sie eine Antwort übernimmt (`monthly-run`,
 „Entscheidungsvorlagen“): Mit ihm erfasst es die Zeile, auch wenn `konfidenz` noch
 `entscheidung_noetig` lautet. `belege_lesen.py` gibt die Nummer
@@ -156,6 +171,7 @@ der Anfang seiner Begründung. Sieh bei jedem in die Klassifikation, bevor du ih
 | „früherer Halt“ | der Beleg liegt aus einem früheren Lauf mit `angehalten`, `abweichung` oder `fehlgeschlagen` im System: Der Mensch prüft ihn in lexoffice (Kategorie, Satz, Datei) und korrigiert in der Oberfläche. Danach gibst du ihn frei — Zeile `bereits_vorhanden` mit derselben `belegnummer`, demselben `lieferant`, dieser `beleg_id` und `begruendung: "nach Prüfung freigegeben"` anhängen. Die Haltezeile nie löschen, sie ist die Spur |
 | „Teiltreffer“, „liegt schon als zu prüfen vor“, „liegt evtl. schon als zu prüfen vor“, „Dateien gehören zu verschiedenen lexoffice-Belegen“ | nicht anlegen, als Prüffall melden. Ob es eine Korrekturrechnung, ein Lesefehler oder derselbe Beleg ist, entscheidest du nicht |
 | „Dublette im System“ | derselbe Beleg liegt zweimal in lexoffice: Prüffall, einen davon löscht der Mensch (P-03), nie du; danach erneut erfassen, mit `--nur` |
+| „Umsatz schon per Kategorie gebucht“ | der Umsatz ist ohne Beleg gebucht, mit dem Beleg stünde der Betrag doppelt da: als Prüffall melden. Erst nach dem Ja des Menschen die Kategorie-Buchung in der Bankansicht lösen, `umsatz_vorgebucht` aus der Zeile entfernen, mit `--nur` erfassen und im Zuordnungsdurchgang zuordnen |
 | „liegt als zu prüfen im System; Fertigstellen nicht freigegeben“ | bleibt liegen, im Bericht nennen |
 | „Entscheidung offen“, „ig_erwerb_satz_offen“ (E-05) | wartet auf den Menschen; nach seiner Antwort setzt die aufrufende Skill `entscheidung` in der Klassifikation (`monthly-run`, „Entscheidungsvorlagen“), dann erneut erfassen, mit `--nur` |
 | „regel fehlt“ (P-07), „behandlung unbekannt“, „Kategorie fehlt“, „Kategorie unbekannt“, „Steuersatz … nur 19 oder 7“, „kein Euro-Betrag“, „kein Betrag“, „Fremdwährung ohne Euro-Betrag“ (F-01) | Klassifikation nachbessern: zurück an den `tax-classifier`, dann erneut erfassen, mit `--nur`. Nicht in der Oberfläche nachholen — dort fehlt dieselbe Angabe |
@@ -204,6 +220,9 @@ ist, entscheidest du nicht.
 Hat der Beleg eine `lexoffice_id`, liegt er selbst schon im System; sein eigener Eintrag zählt
 nicht als Treffer. Jeder andere Treffer heißt dann: derselbe Beleg zweimal im System → nicht
 fertigstellen, als Prüffall melden; welcher gelöscht wird, entscheidet der Mensch (P-03).
+
+Trägt die Zeile `umsatz_vorgebucht`, ist ihr Umsatz schon per Kategorie gebucht → weder anlegen
+noch fertigstellen, Prüffall wie in der Tabelle „Übersprungene“.
 
 ### 2. Anlegen — oder „zu prüfen“ fertigstellen
 

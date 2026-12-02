@@ -73,8 +73,12 @@ Verlangt die Klassifikation eine Aufteilung auf mehrere Kategorien (nicht leeres
   lexoffice die Dateien vom Beleg. Eine gelöste Datei lässt sich nicht wieder verknüpfen
   (406 `invalid_file_ids`), nur per `POST /v1/vouchers/{id}/files` neu anhängen (am echten Konto
   beobachtet, 2026-12).
+- **`voucherNumber` filtert unscharf.** Die Belegliste mit `voucherNumber=<belegnr>` liefert
+  auch Belege, deren Nummer die gesuchte nur enthält (am echten Konto beobachtet, 2026-12). Als
+  Dublette oder Teiltreffer zählt nur die exakt gleiche Nummer — Leerzeichen am Rand zählen
+  nicht, Groß- und Kleinschreibung schon (wie gedruckt).
 - **Kein Endpunkt für Bankumsätze oder Zuordnung.** Zahlungen ordnet `record` in der
-  Oberfläche zu. Offene Umsätze liest es über die internen Schnittstellen, nur lesend
+  Oberfläche zu. Kontoumsätze liest es über die internen Schnittstellen, nur lesend
   (Abschnitt „Kontoumsätze und Belege lesen“).
 
 ## Reverse Charge läuft über die Kategorie, nicht über den Steuersatz
@@ -201,13 +205,22 @@ vollständiger als Blättern und Abzählen in der Oberfläche:
 Kontoumsätze  /fis/finance-rest/financialtransactionservice/v3/financialTransactions
               ?pageNumber=<n>&pageSize=200&ignored=false
               Felder: financialTransactionId, transactionDate, amount, openAmount,
-              recipientOrSenderName, purpose, bookingState, proposal
+              recipientOrSenderName, purpose, bookingState, numberOfVouchers,
+              proposal {proposalType, proposalReviewResult}
               bookingState: UNASSIGNED | COMPLETELY_ASSIGNED
 Belege        /grld-rest/voucherservice/1/v200/vouchers
               ?ascending=false&deletedIds=&firstRow=<n>&numRows=250&orderBy=voucherDate
               Felder: voucherDate, identificationNumber, contactName, totalGrossAmount,
               billingStatus (unchecked = „zu prüfen", open, overdue, paid)
 ```
+
+**Kategorie ohne Beleg.** Einen Umsatz, den lexoffice per angenommenem Kategorie-Vorschlag
+gebucht hat, erkennt man an `bookingState: COMPLETELY_ASSIGNED` mit
+`proposal.proposalType: CATEGORY` und `proposal.proposalReviewResult: ACCEPTED`: gebucht,
+aber ohne Beleg. `numberOfVouchers` ist dabei trotzdem 1 und taugt nicht als Merkmal. Ein
+Beleg, der dazu angelegt oder „zu prüfen“ fertiggestellt wird, bucht den Betrag ein zweites
+Mal — erst die Kategorie-Buchung lösen, dann erfassen und zuordnen (`record`). Beobachtet
+2026-12.
 
 Grenzen:
 
