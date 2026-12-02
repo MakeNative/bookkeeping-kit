@@ -72,7 +72,11 @@ Erstes davon wissen, und der Lauf arbeitet in der Zwischenzeit weiter.
 
 Öffne die Tabs **aller** Portale aus Schritt 2, die für die Belege dieses Zeitraums gebraucht
 werden — auch die neu ermittelten —, in einem Zug (ein Browser-Aufruf oder alle Aufrufe in einer
-Antwort). Warte einmal, dann bestimme je Tab den Status:
+Antwort). „Gebraucht“ heißt: jeder erwartete Beleg, der in diesem Moment weder im Belegordner
+noch im Buchhaltungssystem liegt — **auch bei `beleg_quelle: Mail`**. Ob die Mail kommt, weißt
+du erst nach Stufe 3; wer dann erst das Portal öffnet, braucht eine zweite Login-Runde. Öffne
+außerdem je Postfach aus `mail.konten` einen Tab (auch die nicht verbundenen), damit auch dort
+nur einmal angemeldet wird. Warte einmal, dann bestimme je Tab den Status:
 
 | Status | Erkennung |
 |---|---|
@@ -80,9 +84,15 @@ Antwort). Warte einmal, dann bestimme je Tab den Status:
 | `login_noetig` | Weiterleitung auf eine Anmeldemaske |
 | `domain_gesperrt` | Navigation wird von der Browser-Erweiterung abgelehnt |
 
-Die dritte Lage ist **kein** Login-Problem — sie braucht eine Freigabe in den
-Erweiterungseinstellungen. Verwechsle das nicht, sonst schickst du den Nutzer auf die falsche
-Fährte.
+Die dritte Lage ist **kein** Login-Problem. Lehnt die Erweiterung mit „safety restrictions“
+ab (fest gesperrte Seiten, etwa patreon.com oder die Einstellungen von claude.ai), lässt sie
+sich auch nicht freigeben — weder in den Erweiterungseinstellungen noch per Login. Dann:
+sofort die Postfächer nach der Zahlungsmail des Anbieters durchsuchen; findet sich nichts,
+gehört der Beleg **mit Lösungsvorschlag** in die erste gebündelte Bitte: direkter Link zur
+Rechnungsseite, damit der Mensch ihn in einem Klick selbst lädt, oder — bei Kleinbeträgen —
+Eigenbeleg als Empfehlung. Trag die Sperre beim Lieferanten im Context ein
+(`beleg_quelle: manuell — Erweiterung gesperrt`), damit der nächste Lauf sie nicht neu
+entdeckt. Melde eine Sperre nie nur als Randnotiz.
 
 Schreibe `05-login-bedarf.md` und lege **alle betroffenen Tabs gleichzeitig offen**. Dann
 eine einzige Anforderung an den Nutzer, nicht fünf nacheinander — als Nachricht und zusätzlich
@@ -93,6 +103,12 @@ Portal      Status            Betrifft                 Tab
 <name>      login_noetig      <n> Rechnungen, ~<x> €   offen
 <name>      domain_gesperrt   <n> Rechnungen           Freigabe nötig
 ```
+
+In dieselbe Anforderung gehören die Belege, die du nicht selbst holen kannst
+(`domain_gesperrt`, Konten anderer Personen, Papierbelege): mit der Frage, ob der Mensch sie
+lädt, ob sie privat sind oder ob ein Eigenbeleg genügt. Eine zweite Login-Bitte im selben Lauf
+ist ein Befund: Trag ins Laufprotokoll ein, welches Portal gefehlt hat und warum, und schreib
+seinen `portal` in den Context.
 
 **Warte nicht darauf.** Arbeite währenddessen Schritt 4 Stufe 1 bis 3 ab — Belegordner,
 Buchhaltungssystem, Postfach — und prüfe danach die Tabs erneut.
